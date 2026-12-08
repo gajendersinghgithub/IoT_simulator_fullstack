@@ -1,0 +1,67 @@
+services:
+  postgres:
+    image: postgres:17-alpine
+    container_name: nexus-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-nexus_iot}
+      POSTGRES_USER: ${POSTGRES_USER:-nexus}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-nexus123}
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-nexus} -d ${POSTGRES_DB:-nexus_iot}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    container_name: nexus-backend
+    restart: unless-stopped
+    environment:
+      SERVER_PORT: 8080
+      DATABASE_URL: postgres://${POSTGRES_USER:-nexus}:${POSTGRES_PASSWORD:-nexus123}@postgres:5432/${POSTGRES_DB:-nexus_iot}?sslmode=disable
+      MQTT_BROKER: ${MQTT_BROKER:-tcp://broker.emqx.io:1883}
+      MQTT_CLIENT_ID: nexus-iot-backend
+      MQTT_TOPIC_PREFIX: ${MQTT_TOPIC_PREFIX:-iot-assessment/nexus-unique-01}
+    ports:
+      - "8080:8080"
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  simulator:
+    build:
+      context: ./simulator
+      dockerfile: Dockerfile
+    container_name: nexus-simulator
+    restart: unless-stopped
+    environment:
+      MQTT_BROKER: ${MQTT_BROKER:-tcp://broker.emqx.io:1883}
+      MQTT_CLIENT_ID: nexus-iot-simulator
+      MQTT_TOPIC_PREFIX: ${MQTT_TOPIC_PREFIX:-iot-assessment/nexus-unique-01}
+      DEVICE_COUNT: ${DEVICE_COUNT:-5}
+      PUBLISH_INTERVAL: ${PUBLISH_INTERVAL:-5s}
+      MIN_LATITUDE: ${MIN_LATITUDE:-28.35}
+      MAX_LATITUDE: ${MAX_LATITUDE:-28.90}
+      MIN_LONGITUDE: ${MIN_LONGITUDE:-76.85}
+      MAX_LONGITUDE: ${MAX_LONGITUDE:-77.55}
+    depends_on:
+      - backend
+
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+    container_name: nexus-frontend
+    restart: unless-stopped
+    ports:
+      - "3000:80"
+    depends_on:
+      - backend
+
+volumes:
+  postgres_data:
